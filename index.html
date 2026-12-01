@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>📚 ㄎㄇ的購書紀錄 V20.7</title>
+    <title>📚 ㄎㄇ的購書紀錄 V21.1</title>
     
     <style>
         /* --- 核心排版：最大化寬度與最小留白 --- */
@@ -28,7 +28,18 @@
             border-radius: 8px;
         }
 
-        h1 { text-align: center; color: #333; font-size: 24px; margin-bottom: 20px; letter-spacing: 1px; }
+        /* 頂部標題與權限切換列 */
+        .header-bar { display: flex; justify-content: center; align-items: center; position: relative; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+        h1 { text-align: center; color: #333; font-size: 24px; margin: 0; letter-spacing: 1px; }
+        .mode-toggle-btn { position: absolute; right: 0; background: #6c757d; color: white; border: none; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: bold; cursor: pointer; transition: 0.2s; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+        .mode-toggle-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+        .mode-toggle-btn.unlocked { background: #28a745; }
+
+        /* 閱覽模式與編輯模式的顯示控制 */
+        body:not(.edit-mode) #inputForm { display: none !important; }
+        body:not(.edit-mode) .action-btns { display: none !important; }
+        body:not(.edit-mode) .editable-title { cursor: default !important; }
+        body.edit-mode .editable-title { cursor: pointer; }
         
         /* 表單 UI */
         .form-group { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; padding: 25px; border: 1px solid #eee; border-radius: 12px; background: #fafafa; }
@@ -114,6 +125,7 @@
         .stats-item { background: white; padding: 8px 15px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); font-size: 14px; color: #444; border: 1px solid #fff; }
 
         @media (max-width: 800px) {
+            .mode-toggle-btn { position: static; width: 100%; max-width: 240px; }
             .form-group { grid-template-columns: 1fr 1fr; }
             .container { width: 95%; min-width: auto; }
             .table-responsive { overflow-x: visible; }
@@ -138,7 +150,10 @@
 <div id="loading" class="loading-overlay">⚙️ 正在處理中...</div>
 
 <div class="container">
-    <h1>📚 ㄎㄇ的購書紀錄 V20.7</h1>
+    <div class="header-bar">
+        <h1>📚 ㄎㄇ的購書紀錄 V21.1</h1>
+        <button id="modeToggleBtn" class="mode-toggle-btn" onclick="toggleEditMode()">🔒 閱覽模式 (點擊解鎖)</button>
+    </div>
 
     <div class="form-group" id="inputForm">
         <div><label>書名 (必填)</label><input type="text" id="title" placeholder="例：哈利波特"></div>
@@ -370,22 +385,64 @@
 
 <script>
     const API_URL = "https://script.google.com/macros/s/AKfycbyG_tQT1OYIklqFeKDn4ibkbWGGnyBRFikXDfsadc3isGtBCJwS5o2xpMCgH1eih4s/exec";
+    const ADMIN_PASS = "581600"; // ★ 與 Google Apps Script 裡的 ADMIN_PASS 完全一致
+
     let allBooks = [], currentFilteredGroups = [], currentPage = 1, itemsPerPage = 10;
     let currentFilter = { key: null, value: null }, secondFilter = null;
     let editingTarget = null;
     let isSyncMode = false;
     let currentSort = 'newToOld';
+    let isEditMode = false;
     
     let globalJijiOptions = ['鞋櫃A-1', '鞋櫃A-2', '鞋櫃A-3', '鞋櫃B-1', '鞋櫃B-2', '鞋櫃B-3', '鞋櫃B-4'];
     let selectedJijiDetail = null;
 
-    // 監聽搜尋框輸入：控制「✖」清除按鈕顯示
+    // 初始化檢查權限狀態
+    function initMode() {
+        if (sessionStorage.getItem('km_book_edit_unlocked') === 'true') {
+            setEditMode(true);
+        } else {
+            setEditMode(false);
+        }
+    }
+
+    // 切換閱覽/編輯模式
+    function toggleEditMode() {
+        if (isEditMode) {
+            setEditMode(false);
+            sessionStorage.removeItem('km_book_edit_unlocked');
+            resetForm();
+        } else {
+            const pwd = prompt("請輸入編輯密碼以解鎖新增與修改功能：");
+            if (pwd === null) return;
+            if (pwd === ADMIN_PASS) {
+                setEditMode(true);
+                sessionStorage.setItem('km_book_edit_unlocked', 'true');
+            } else {
+                alert("❌ 密碼錯誤，維持閱覽模式！");
+            }
+        }
+    }
+
+    function setEditMode(enable) {
+        isEditMode = enable;
+        const btn = document.getElementById('modeToggleBtn');
+        if (enable) {
+            document.body.classList.add('edit-mode');
+            btn.classList.add('unlocked');
+            btn.innerText = "🔓 編輯模式 (點擊鎖定)";
+        } else {
+            document.body.classList.remove('edit-mode');
+            btn.classList.remove('unlocked');
+            btn.innerText = "🔒 閱覽模式 (點擊解鎖)";
+        }
+    }
+
     function handleSearchInput(el) {
         const clearBtn = document.getElementById('searchClearBtn');
         clearBtn.style.display = el.value.trim() !== '' ? 'flex' : 'none';
     }
 
-    // 清除搜尋框並恢復未搜尋狀態
     function clearSearch() {
         const input = document.getElementById('searchInput');
         input.value = '';
@@ -394,7 +451,6 @@
         input.focus();
     }
 
-    // 處理集集詳細位置選單的顯示與隱藏
     function handleEPlatformChange() {
         const val = document.getElementById('ePlatform').value;
         const zone = document.getElementById('jijiDetailZone');
@@ -567,6 +623,7 @@
     }
 
     async function checkAndSave(mode) {
+        if (!isEditMode) { alert("請先解鎖編輯模式！"); return; }
         const titleVal = document.getElementById('title').value;
         if (!titleVal) { alert("書名為必填！"); return; }
         document.getElementById('loading').style.display = 'flex';
@@ -607,21 +664,30 @@
         }
 
         const bookData = {
-            action: 'save', isSyncMode: isSyncMode, oldTitle: editingTarget ? editingTarget.title : null, oldLang: editingTarget ? editingTarget.language : null, oldFormat: editingTarget ? editingTarget.format.join(',') : null,
+            action: 'save', 
+            pass: ADMIN_PASS, // 附帶密碼給後端驗證
+            isSyncMode: isSyncMode, oldTitle: editingTarget ? editingTarget.title : null, oldLang: editingTarget ? editingTarget.language : null, oldFormat: editingTarget ? editingTarget.format.join(',') : null,
             buyStatus: document.getElementById('buyStatus').value, title: titleVal, author: finalAuthorStr, nationality: document.getElementById('nationality').value, language: document.getElementById('language').value, bookCategory: finalCategory, subCategory: document.getElementById('subCategory').value, format: document.getElementById('format').value, ePlatform: finalPlatform, volume: finalVolume, workStatus: document.getElementById('workStatus').value, readProgress: document.getElementById('readProgress').value, tags: document.getElementById('tags').value, relationId: document.getElementById('relationId').value, notes: document.getElementById('notes').value, publisher: document.getElementById('publisher').value, serialPlatform: document.getElementById('serialPlatform').value, rating: document.getElementById('rating').value, canDiscard: document.getElementById('canDiscard').checked, reRead: document.getElementById('reRead').value, isAudioDrama: document.getElementById('isAudioDrama').checked, willHide: document.getElementById('willHide').checked, authorRole: selectedRoles.join(','), review: document.getElementById('review').value
         };
         try {
-            await fetch(API_URL, { method: 'POST', body: JSON.stringify(bookData) });
-            alert(mode === 'update' ? "更新成功！" : "儲存成功！");
-            resetForm(); await loadFromCloud();
-            document.getElementById('searchInput').value = titleVal;
-            document.getElementById('searchClearBtn').style.display = 'flex';
-            applyFilters(true);
+            const response = await fetch(API_URL, { method: 'POST', body: JSON.stringify(bookData) });
+            const resText = await response.text();
+            
+            if (resText === "Unauthorized") {
+                alert("❌ 後端密碼驗證失敗，操作遭到拒絕！");
+            } else {
+                alert(mode === 'update' ? "更新成功！" : "儲存成功！");
+                resetForm(); await loadFromCloud();
+                document.getElementById('searchInput').value = titleVal;
+                document.getElementById('searchClearBtn').style.display = 'flex';
+                applyFilters(true);
+            }
         } catch (e) { alert("操作失敗"); }
         document.getElementById('loading').style.display = 'none';
     }
 
     function editBook(t, l, f) {
+        if (!isEditMode) return;
         const book = allBooks.find(b => b.title === t && b.language === l && b.format.join(',') === f);
         if (!book) return;
         editingTarget = book; isSyncMode = false; window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -881,7 +947,7 @@
                 if (book.willHide) evalDisplay += `<div style="color:#dc3545; font-size:11px; font-weight:bold; margin-top:2px;">【想隱藏】</div>`;
 
                 const actionHtml = `<div class="action-btns"><button class="btn-edit-small" onclick="editBook(${params})">修改</button><button class="btn-del-small" onclick="deleteBook(${params})">刪除</button></div>`;
-                const titleContentHtml = `<div class="mobile-title-row"><div>${versionHeader}<br><strong style="color:#28a745; cursor:pointer" onclick="editBook(${params})">${book.title}</strong><br><small style="color:#007bff; cursor:pointer;" onclick="setFilter('作者','${book.author}')">${authorDisplay}</small></div>${actionHtml}</div>`;
+                const titleContentHtml = `<div class="mobile-title-row"><div>${versionHeader}<br><strong class="editable-title" style="color:#28a745;" onclick="editBook(${params})">${book.title}</strong><br><small style="color:#007bff; cursor:pointer;" onclick="setFilter('作者','${book.author}')">${authorDisplay}</small></div>${actionHtml}</div>`;
 
                 groupHtml += `<tr><td data-label="書名/作者">${titleContentHtml}</td><td data-label="閱讀狀態"><span class="${getPillClass(book.readProgress, 'status')}" onclick="setFilter('閱讀狀態','${book.readProgress}')">${book.readProgress}</span></td><td data-label="書籍位置">${book.ePlatform.split(/[，,]/).map(loc => `<span class="${getPillClass(loc.trim(), 'location')}" onclick="setFilter('位置','${loc.trim()}')">${loc.trim()}</span>`).join(' ')}</td><td data-label="形式"><div>${book.language}</div>${book.format.map(f => `<span class="tag-pill" onclick="setFilter('形式','${f}')">${f}</span>`).join('')}</td><td data-label="購買狀況">${buyStatusHtml}</td><td data-label="評價/重看">${evalDisplay}</td>`;
 
@@ -992,7 +1058,26 @@
         zone.style.display = cb.checked ? 'flex' : 'none';
     }
     
-    async function deleteBook(t, l, f) { if (!confirm(`確定刪除？`)) return; document.getElementById('loading').style.display = 'flex'; try { await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'delete', title: t, language: l, format: f }) }); await loadFromCloud(); } catch (e) { alert("刪除失敗"); } document.getElementById('loading').style.display = 'none'; }
+    async function deleteBook(t, l, f) { 
+        if (!isEditMode) return;
+        if (!confirm(`確定刪除？`)) return; 
+        document.getElementById('loading').style.display='flex'; 
+        try { 
+            const response = await fetch(API_URL, { 
+                method: 'POST', 
+                body: JSON.stringify({ action: 'delete', pass: ADMIN_PASS, title: t, language: l, format: f }) 
+            }); 
+            const resText = await response.text();
+            if (resText === "Unauthorized") {
+                alert("❌ 後端密碼驗證失敗，刪除遭到拒絕！");
+            } else {
+                await loadFromCloud(); 
+            }
+        } catch (e) { alert("刪除失敗"); } 
+        document.getElementById('loading').style.display='none'; 
+    }
+
+    initMode();
     loadFromCloud();
 </script>
 
